@@ -236,8 +236,7 @@ describe('execute, generate reads the JSON envelope', () => {
 		standard: 'xrechnung',
 		output: 'xml',
 		invoice: '{}',
-		verify: true,
-		advanced: '{}',
+		options: { verify: true, advanced: '{}' },
 		outputField: 'data',
 	};
 
@@ -332,9 +331,8 @@ describe('execute, convert reads the lost elements from their header', () => {
 		operation: 'convert',
 		inputSource: 'text',
 		inputText: '<Invoice/>',
-		sourceFormat: 'auto',
 		targetFormat: 'ubl',
-		advanced: '{}',
+		options: { sourceFormat: 'auto', advanced: '{}' },
 		outputField: 'data',
 	};
 
@@ -386,5 +384,82 @@ describe('execute, convert reads the lost elements from their header', () => {
 
 		expect(json.lostElementsCount).toBe(412);
 		expect(json.lostElements).toEqual([truncated]);
+	});
+});
+
+// The optional fields live in each operation's Options collection. A field the
+// user did not add is absent from it, and the request then carries the
+// field's default.
+describe('execute, the Options collection', () => {
+	interface Sent {
+		qs?: Record<string, unknown>;
+		body?: unknown;
+		headers?: Record<string, string>;
+	}
+
+	async function send(parameters: Record<string, unknown>): Promise<Sent> {
+		let sent: Sent | undefined;
+		await new Beliq().execute.call(
+			context(1, parameters, false, {
+				httpRequestWithAuthentication: async (_credential: string, options: Sent) => {
+					sent = options;
+					return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: { data: {} } };
+				},
+			}),
+		);
+		return sent!;
+	}
+
+	const GENERATE = { operation: 'generate', standard: 'xrechnung', output: 'xml', invoice: '{}' };
+	const DOCUMENT = { inputSource: 'text', inputText: '<Invoice/>' };
+
+	it('validates a generated document when Validate Result was not added', async () => {
+		expect((await send(GENERATE)).body).toMatchObject({ verify: true });
+	});
+
+	it('sends Validate Result and Advanced (JSON) from the collection on Generate', async () => {
+		const sent = await send({ ...GENERATE, options: { verify: false, advanced: '{"pdfTemplateId":"tpl-1"}' } });
+
+		expect(sent.body).toMatchObject({ verify: false, pdfTemplateId: 'tpl-1' });
+	});
+
+	it('sends the Validate options as query parameters and the content type as the header', async () => {
+		const sent = await send({
+			operation: 'validate',
+			...DOCUMENT,
+			options: {
+				validateFormat: 'cii',
+				franceCtc: true,
+				inputContentType: 'application/pdf',
+				advanced: '{"strict":true}',
+			},
+		});
+
+		expect(sent.qs).toEqual({ format: 'cii', franceCtc: true, strict: true });
+		expect(sent.headers?.['Content-Type']).toBe('application/pdf');
+	});
+
+	it('auto-detects the format and sniffs the content type when Validate has no options', async () => {
+		const sent = await send({ operation: 'validate', ...DOCUMENT });
+
+		expect(sent.qs).toEqual({ format: 'auto', franceCtc: false });
+		expect(sent.headers?.['Content-Type']).toBe('application/xml');
+	});
+
+	it('sends no format hint on Parse', async () => {
+		const sent = await send({ operation: 'parse', ...DOCUMENT, options: { advanced: '{"strict":true}' } });
+
+		expect(sent.qs).toEqual({ strict: true });
+	});
+
+	it('sends the Convert options as query parameters', async () => {
+		const sent = await send({
+			operation: 'convert',
+			...DOCUMENT,
+			targetFormat: 'ubl',
+			options: { sourceFormat: 'cii', dropFranceCtcOverlay: true },
+		});
+
+		expect(sent.qs).toEqual({ sourceFormat: 'cii', targetFormat: 'ubl', dropFranceCtcOverlay: true });
 	});
 });

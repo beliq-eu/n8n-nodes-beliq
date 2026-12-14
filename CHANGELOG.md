@@ -5,6 +5,23 @@ breaking change; the rest of its changes are in the git history between the
 version tags (https://github.com/beliq-eu/n8n-nodes-beliq/tags). 0.1.0 is on
 npm without a tag. Dates are the npm publish date, in UTC.
 
+## 0.5.0 - 2026-12-14
+
+- Breaking: the optional fields moved into an **Options** collection on each
+  operation, as n8n's review of community nodes asks. They are Validate Result
+  (Generate), Input Content Type (Validate, Parse, Convert), Format and Apply
+  France CTC Overlay (Validate), Source Format and Drop France CTC Overlay
+  (Convert), and Advanced (JSON) (all four). A workflow saved with an earlier
+  version loses the values it set in these fields and runs with their
+  defaults: Validate Result on, Auto-Detect, the overlays off, Advanced (JSON)
+  empty. Set them again under Options. The three workflow templates are
+  updated.
+- Breaking: Parse Invoice has no Format field any more. `POST /v1/parse`
+  ignores that hint and reads the syntax from the document, so the field
+  changed nothing, and the node no longer sends a `format` query parameter.
+- The note on the sample invoice is part of the Invoice (JSON) description
+  instead of a notice shown for e-SLOG, Facturae, FatturaPA and KSeF FA(3).
+
 ## 0.4.1 - 2026-11-16
 
 - The README says that beliq covers three steps of an e-invoice: generate,

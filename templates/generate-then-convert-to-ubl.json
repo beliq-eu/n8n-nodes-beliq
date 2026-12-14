@@ -31,8 +31,10 @@
         "standard": "xrechnung",
         "output": "xml",
         "invoice": "={{ $json.invoice }}",
-        "verify": true,
-        "outputField": "data"
+        "outputField": "data",
+        "options": {
+          "verify": true
+        }
       },
       "id": "t3generate",
       "name": "beliq: generate XRechnung",
@@ -54,9 +56,11 @@
         "operation": "convert",
         "inputSource": "binary",
         "binaryPropertyName": "data",
-        "inputContentType": "application/xml",
         "targetFormat": "ubl",
-        "outputField": "data"
+        "outputField": "data",
+        "options": {
+          "inputContentType": "application/xml"
+        }
       },
       "id": "t4convert",
       "name": "beliq: convert to UBL",

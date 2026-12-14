@@ -159,7 +159,7 @@ run('beliq live API', () => {
 	it('parses the generated XRechnung', async (ctx) => {
 		if (quotaExhausted) ctx.skip();
 		const res = await send(
-			buildRequest({ operation: 'parse', rawBody: xrechnungXml, rawContentType: 'application/xml', parseFormat: 'auto' }),
+			buildRequest({ operation: 'parse', rawBody: xrechnungXml, rawContentType: 'application/xml' }),
 		);
 		expect(res.status).toBe(200);
 		const json = JSON.parse(res.bytes.toString('utf8'));

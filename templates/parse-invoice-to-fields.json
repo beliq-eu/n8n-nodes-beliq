@@ -53,8 +53,9 @@
         "operation": "parse",
         "inputSource": "binary",
         "binaryPropertyName": "data",
-        "inputContentType": "application/xml",
-        "parseFormat": "auto"
+        "options": {
+          "inputContentType": "application/xml"
+        }
       },
       "id": "p4parse",
       "name": "beliq: parse",
