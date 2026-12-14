@@ -49,9 +49,6 @@ export interface BeliqParams {
 	validateFormat?: string;
 	franceCtc?: boolean;
 
-	// parse
-	parseFormat?: string;
-
 	// convert
 	sourceFormat?: string;
 	targetFormat?: string;
@@ -148,8 +145,6 @@ export const FACTURX_PROFILES_BY_STANDARD: Readonly<Record<string, readonly stri
 };
 
 const DEFAULT_PROFILE = 'The API applies it when the request names no profile, so there is nothing to choose.';
-const PARSE_READS_UBL_AND_CII =
-	'POST /v1/parse ignores this hint and reads UBL and CII invoices only.';
 
 /**
  * Values the API's enums accept that no dropdown offers, keyed by operation and
@@ -170,13 +165,6 @@ export const NOT_OFFERED: Readonly<Record<string, Readonly<Record<string, string
 	'validate.format': {
 		sdi_messaggio:
 			'An SdI file message (a receipt or a notification), not an invoice, and GET /v1/rulesets lists no entry for it. Auto-Detect still recognises one.',
-	},
-	'parse.format': {
-		fatturapa: PARSE_READS_UBL_AND_CII,
-		sdi_messaggio: PARSE_READS_UBL_AND_CII,
-		facturae: PARSE_READS_UBL_AND_CII,
-		eslog: PARSE_READS_UBL_AND_CII,
-		poland_ksef_fa3: PARSE_READS_UBL_AND_CII,
 	},
 };
 
@@ -240,11 +228,10 @@ export function buildRequest(params: BeliqParams): BeliqRequest {
 		}
 
 		case 'parse': {
-			const query: IDataObject = { format: params.parseFormat };
 			return {
 				method: 'POST',
 				endpoint: '/v1/parse',
-				query: mergeQueryWithAdvanced(query, params.advanced),
+				query: mergeQueryWithAdvanced({}, params.advanced),
 				rawBody: params.rawBody,
 				contentType: params.rawContentType ?? 'application/xml',
 				outputKind: 'json',

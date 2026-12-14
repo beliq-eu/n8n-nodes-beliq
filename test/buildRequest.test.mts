@@ -197,10 +197,10 @@ describe('buildRequest - validate', () => {
 
 describe('buildRequest - parse', () => {
 	it('posts raw bytes to /v1/parse with a JSON result', () => {
-		const r = buildRequest(raw('parse', { parseFormat: 'ubl' }));
+		const r = buildRequest(raw('parse'));
 		expect(r.endpoint).toBe('/v1/parse');
 		expect(r.outputKind).toBe('json');
-		expect(r.query).toEqual({ format: 'ubl' });
+		expect(r.query).toEqual({});
 	});
 });
 

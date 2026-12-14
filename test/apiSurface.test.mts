@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
+import type { INodeProperties } from 'n8n-workflow';
 import { Beliq } from '../nodes/Beliq/Beliq.node';
 import {
 	FACTURX_PROFILES_BY_STANDARD,
@@ -23,7 +24,12 @@ const surface = JSON.parse(
 	readFileSync(new URL('./fixtures/api-surface.json', import.meta.url), 'utf8'),
 ) as ApiSurface;
 
-const properties = new Beliq().description.properties;
+const topLevel = new Beliq().description.properties;
+
+/** Every field of the node: the top-level ones and those inside each Options collection. */
+const properties: INodeProperties[] = topLevel.flatMap((p) =>
+	p.type === 'collection' ? [p, ...(p.options as INodeProperties[])] : [p],
+);
 
 interface Option {
 	name: string;
@@ -51,7 +57,6 @@ const OFFERED: Record<string, () => string[]> = {
 	'generate.facturxProfile': () => valuesOf('facturxProfile'),
 	'generate.output': () => valuesOf('output'),
 	'validate.format': () => valuesOf('validateFormat'),
-	'parse.format': () => valuesOf('parseFormat'),
 	'convert.sourceFormat': () => valuesOf('sourceFormat'),
 	'convert.targetFormat': () => valuesOf('targetFormat'),
 	'convert.targetProfile': () => valuesOf('targetProfile'),
@@ -205,10 +210,44 @@ describe('the shipped templates', () => {
 
 		const dropdowns = new Set(properties.filter((p) => p.type === 'options').map((p) => p.name));
 		for (const node of beliqNodes) {
-			for (const [field, value] of Object.entries(node.parameters)) {
+			const { options = {}, ...fields } = node.parameters as { options?: Record<string, unknown> };
+			for (const [field, value] of Object.entries({ ...fields, ...options })) {
 				if (!dropdowns.has(field)) continue;
 				expect(valuesOf(field), `${node.name}: ${field}`).toContain(value);
 			}
 		}
 	});
+});
+
+// n8n's review of community nodes asks for optional fields in a collection, not
+// at the top level of the node.
+describe('the top-level fields', () => {
+	it('are each required, have no empty default, or are the Options collection', () => {
+		// Fields with a choice that is always sent, or that pick what else is shown.
+		const choices = new Set(['operation', 'standard', 'output', 'facturxProfile', 'inputSource', 'targetFormat', 'targetProfile']);
+		const optional = topLevel.filter(
+			(p) => !p.required && !choices.has(p.name) && p.type !== 'collection',
+		);
+		expect(optional.map((p) => p.name)).toEqual([]);
+	});
+
+	it('include an Options collection for every operation', () => {
+		const collections = topLevel.filter((p) => p.type === 'collection' && p.name === 'options');
+		const operations = collections.flatMap((p) => p.displayOptions?.show?.operation as string[]);
+		expect(operations.sort()).toEqual(['convert', 'generate', 'parse', 'validate']);
+	});
+
+	it('include no notice', () => {
+		expect(topLevel.filter((p) => p.type === 'notice')).toEqual([]);
+	});
+});
+
+describe('each Options collection', () => {
+	it.for(topLevel.filter((p) => p.type === 'collection'))(
+		'%# lists its fields in display-name order',
+		(collection) => {
+			const names = (collection.options as INodeProperties[]).map((o) => o.displayName);
+			expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+		},
+	);
 });

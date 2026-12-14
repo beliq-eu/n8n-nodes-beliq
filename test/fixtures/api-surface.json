@@ -57,18 +57,6 @@
 				"poland_ksef_fa3"
 			]
 		},
-		"parse": {
-			"format": [
-				"auto",
-				"cii",
-				"ubl",
-				"fatturapa",
-				"sdi_messaggio",
-				"facturae",
-				"eslog",
-				"poland_ksef_fa3"
-			]
-		},
 		"convert": {
 			"sourceFormat": [
 				"auto",

@@ -75,8 +75,10 @@
         "standard": "xrechnung",
         "output": "xml",
         "invoice": "={{ $json.invoice }}",
-        "verify": true,
-        "outputField": "data"
+        "outputField": "data",
+        "options": {
+          "verify": true
+        }
       },
       "id": "e5genxr",
       "name": "beliq: generate XRechnung",
@@ -100,8 +102,10 @@
         "output": "pdf",
         "facturxProfile": "en16931",
         "invoice": "={{ $('Map to EN 16931').item.json.invoice }}",
-        "verify": true,
-        "outputField": "data"
+        "outputField": "data",
+        "options": {
+          "verify": true
+        }
       },
       "id": "f6genzf",
       "name": "beliq: generate ZUGFeRD",
@@ -123,8 +127,10 @@
         "operation": "validate",
         "inputSource": "binary",
         "binaryPropertyName": "data",
-        "inputContentType": "application/xml",
-        "validateFormat": "auto"
+        "options": {
+          "inputContentType": "application/xml",
+          "validateFormat": "auto"
+        }
       },
       "id": "g7validate",
       "name": "beliq: validate",
