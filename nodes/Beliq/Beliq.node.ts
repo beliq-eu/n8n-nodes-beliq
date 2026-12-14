@@ -112,6 +112,97 @@ function optionsCollection(operation: BeliqOperation, fields: INodeProperties[])
 	};
 }
 
+const OPTIONS: Record<BeliqOperation, INodeProperties> = {
+	generate: optionsCollection('generate', [
+		ADVANCED_OPTION,
+		{
+			displayName: 'Validate Result',
+			name: 'verify',
+			type: 'boolean',
+			default: true,
+			description:
+				'Whether to validate the generated document. When off, no rule set runs: validationResult.verified is false, valid: false then means nothing was checked, and no check depth is named. Read verified before valid.',
+		},
+	]),
+	validate: optionsCollection('validate', [
+		ADVANCED_OPTION,
+		{
+			displayName: 'Apply France CTC Overlay',
+			name: 'franceCtc',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to also apply the French CTC (Flux 2) Schematron overlay',
+		},
+		{
+			displayName: 'Format',
+			name: 'validateFormat',
+			type: 'options',
+			options: [
+				{ name: 'Auto-Detect', value: 'auto' },
+				{ name: 'CII', value: 'cii' },
+				{
+					// Title case for n8n's verification scanner, as on Generate Standard.
+					name: 'E-SLOG',
+					value: 'eslog',
+				},
+				{
+					name: 'Facturae',
+					value: 'facturae',
+				},
+				{
+					name: 'FatturaPA',
+					value: 'fatturapa',
+				},
+				{
+					name: 'KSeF FA(3)',
+					value: 'poland_ksef_fa3',
+				},
+				{ name: 'UBL', value: 'ubl' },
+			],
+			default: 'auto',
+			description:
+				'Hint the expected format, or auto-detect from the document. The result names how deep its check went in verificationBadgeLabel, as the API states it; a result without it states no depth.',
+		},
+		INPUT_CONTENT_TYPE_OPTION,
+	]),
+	// POST /v1/parse reads the syntax from the document and ignores its
+	// format hint, so Parse offers none.
+	parse: optionsCollection('parse', [ADVANCED_OPTION, INPUT_CONTENT_TYPE_OPTION]),
+	convert: optionsCollection('convert', [
+		ADVANCED_OPTION,
+		{
+			displayName: 'Drop France CTC Overlay',
+			name: 'dropFranceCtcOverlay',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to drop the French CTC overlay when the target cannot carry it (lossy)',
+		},
+		INPUT_CONTENT_TYPE_OPTION,
+		{
+			displayName: 'Source Format',
+			name: 'sourceFormat',
+			type: 'options',
+			options: [
+				{ name: 'Auto-Detect', value: 'auto' },
+				{ name: 'CII', value: 'cii' },
+				{ name: 'Factur-X', value: 'facturx' },
+				{ name: 'Peppol BIS', value: 'peppol-bis' },
+				{ name: 'UBL', value: 'ubl' },
+				{ name: 'XRechnung', value: 'xrechnung' },
+				{ name: 'ZUGFeRD', value: 'zugferd' },
+			],
+			default: 'auto',
+			description: 'The source format, or auto-detect from the document',
+		},
+	]),
+};
+
+/** The operation's options as set, with each option not added at its declared default. */
+function optionValues(operation: BeliqOperation, set: IDataObject): IDataObject {
+	const fields = OPTIONS[operation].options as INodeProperties[];
+	return { ...Object.fromEntries(fields.map((f) => [f.name, f.default])), ...set };
+}
+
 function parseJson(value: unknown): IDataObject | undefined {
 	if (value === undefined || value === null || value === '') return undefined;
 	if (typeof value === 'object') return value as IDataObject;
@@ -294,18 +385,6 @@ export class Beliq implements INodeType {
 				displayOptions: { show: { operation: ['generate'] } },
 			},
 
-			optionsCollection('generate', [
-				ADVANCED_OPTION,
-				{
-					displayName: 'Validate Result',
-					name: 'verify',
-					type: 'boolean',
-					default: true,
-					description:
-						'Whether to validate the generated document. When off, no rule set runs: validationResult.verified is false, valid: false then means nothing was checked, and no check depth is named. Read verified before valid.',
-				},
-			]),
-
 			// ----- Raw document input (validate / parse / convert) -----
 			{
 				displayName: 'Input',
@@ -343,81 +422,9 @@ export class Beliq implements INodeType {
 				},
 			},
 
-			optionsCollection('validate', [
-				ADVANCED_OPTION,
-				{
-					displayName: 'Apply France CTC Overlay',
-					name: 'franceCtc',
-					type: 'boolean',
-					default: false,
-					description: 'Whether to also apply the French CTC (Flux 2) Schematron overlay',
-				},
-				{
-					displayName: 'Format',
-					name: 'validateFormat',
-					type: 'options',
-					options: [
-						{ name: 'Auto-Detect', value: 'auto' },
-						{ name: 'CII', value: 'cii' },
-						{
-							// Title case for n8n's verification scanner, as on Generate Standard.
-							name: 'E-SLOG',
-							value: 'eslog',
-						},
-						{
-							name: 'Facturae',
-							value: 'facturae',
-						},
-						{
-							name: 'FatturaPA',
-							value: 'fatturapa',
-						},
-						{
-							name: 'KSeF FA(3)',
-							value: 'poland_ksef_fa3',
-						},
-						{ name: 'UBL', value: 'ubl' },
-					],
-					default: 'auto',
-					description:
-						'Hint the expected format, or auto-detect from the document. The result names how deep its check went in verificationBadgeLabel, as the API states it; a result without it states no depth.',
-				},
-				INPUT_CONTENT_TYPE_OPTION,
-			]),
-			// POST /v1/parse reads the syntax from the document and ignores its
-			// format hint, so Parse offers none.
-			optionsCollection('parse', [ADVANCED_OPTION, INPUT_CONTENT_TYPE_OPTION]),
-			optionsCollection('convert', [
-				ADVANCED_OPTION,
-				{
-					displayName: 'Drop France CTC Overlay',
-					name: 'dropFranceCtcOverlay',
-					type: 'boolean',
-					default: false,
-					description: 'Whether to drop the French CTC overlay when the target cannot carry it (lossy)',
-				},
-				INPUT_CONTENT_TYPE_OPTION,
-				{
-					displayName: 'Source Format',
-					name: 'sourceFormat',
-					type: 'options',
-					options: [
-						{ name: 'Auto-Detect', value: 'auto' },
-						{ name: 'CII', value: 'cii' },
-						{ name: 'Factur-X', value: 'facturx' },
-						{ name: 'Peppol BIS', value: 'peppol-bis' },
-						{ name: 'UBL', value: 'ubl' },
-						{ name: 'XRechnung', value: 'xrechnung' },
-						{ name: 'ZUGFeRD', value: 'zugferd' },
-					],
-					default: 'auto',
-					description: 'The source format, or auto-detect from the document',
-				},
-			]),
-
 			// ----- Convert -----
-			// The API converts within the EN 16931 family only, so its source and
-			// target enums hold no national format.
+			// The API converts within the EN 16931 family only, so neither Target
+			// Format nor Source Format (under Options) offers a national format.
 			{
 				displayName: 'Target Format',
 				name: 'targetFormat',
@@ -464,6 +471,12 @@ export class Beliq implements INodeType {
 				displayOptions: { show: { operation: ['generate', 'convert'] } },
 			},
 
+			// ----- Options, one collection per operation -----
+			OPTIONS.generate,
+			OPTIONS.validate,
+			OPTIONS.parse,
+			OPTIONS.convert,
+
 		],
 	};
 
@@ -475,14 +488,17 @@ export class Beliq implements INodeType {
 			try {
 				const operation = this.getNodeParameter('operation', i) as BeliqOperation;
 				const params: BeliqParams = { operation };
-				const options = this.getNodeParameter('options', i, {}) as IDataObject;
+				const options = optionValues(
+					operation,
+					this.getNodeParameter('options', i, {}) as IDataObject,
+				);
 
 				if (operation === 'generate') {
 					const target = resolveGenerateTarget(this.getNodeParameter('standard', i) as string);
 					params.standard = target.standard;
 					params.output = target.output ?? (this.getNodeParameter('output', i) as 'xml' | 'pdf');
 					params.invoice = parseJson(this.getNodeParameter('invoice', i)) ?? {};
-					params.verify = (options.verify as boolean | undefined) ?? true;
+					params.verify = options.verify as boolean;
 					if (target.profile) {
 						params.profile = target.profile;
 					} else if (target.standard === 'facturx' || target.standard === 'zugferd') {
@@ -506,17 +522,17 @@ export class Beliq implements INodeType {
 						});
 					}
 
-					const selectedType = (options.inputContentType as string | undefined) ?? 'auto';
+					const selectedType = options.inputContentType as string;
 					params.rawBody = buffer;
 					params.rawContentType = selectedType === 'auto' ? sniffContentType(buffer) : selectedType;
 
 					if (operation === 'validate') {
-						params.validateFormat = (options.validateFormat as string | undefined) ?? 'auto';
-						params.franceCtc = (options.franceCtc as boolean | undefined) ?? false;
+						params.validateFormat = options.validateFormat as string;
+						params.franceCtc = options.franceCtc as boolean;
 					} else if (operation === 'convert') {
-						params.sourceFormat = (options.sourceFormat as string | undefined) ?? 'auto';
+						params.sourceFormat = options.sourceFormat as string;
 						params.targetFormat = this.getNodeParameter('targetFormat', i) as string;
-						params.dropFranceCtcOverlay = (options.dropFranceCtcOverlay as boolean | undefined) ?? false;
+						params.dropFranceCtcOverlay = options.dropFranceCtcOverlay as boolean;
 						if (params.targetFormat === 'facturx' || params.targetFormat === 'zugferd') {
 							params.targetProfile = this.getNodeParameter('targetProfile', i, 'en16931') as string;
 						}

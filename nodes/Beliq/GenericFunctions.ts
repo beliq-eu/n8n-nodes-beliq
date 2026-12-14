@@ -144,6 +144,8 @@ export const FACTURX_PROFILES_BY_STANDARD: Readonly<Record<string, readonly stri
 	zugferd: ['basic', 'basicwl', 'en16931', 'extended', 'minimum'],
 };
 
+const PARSE_IGNORES_FORMAT =
+	'POST /v1/parse ignores this hint and reads the syntax from the document, so Parse has no Format field.';
 const DEFAULT_PROFILE = 'The API applies it when the request names no profile, so there is nothing to choose.';
 
 /**
@@ -166,6 +168,13 @@ export const NOT_OFFERED: Readonly<Record<string, Readonly<Record<string, string
 		sdi_messaggio:
 			'An SdI file message (a receipt or a notification), not an invoice, and GET /v1/rulesets lists no entry for it. Auto-Detect still recognises one.',
 	},
+	// openapi.json on /v1/parse's format: "Checked against the allowed values,
+	// otherwise ignored. Detection is always automatic".
+	'parse.format': Object.fromEntries(
+		['auto', 'cii', 'ubl', 'fatturapa', 'sdi_messaggio', 'facturae', 'eslog', 'poland_ksef_fa3'].map(
+			(value) => [value, PARSE_IGNORES_FORMAT],
+		),
+	),
 };
 
 export function buildRequest(params: BeliqParams): BeliqRequest {

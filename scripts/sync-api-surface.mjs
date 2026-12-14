@@ -54,6 +54,7 @@ const surface = {
 			output: bodyEnum(spec, '/v1/generate', 'output'),
 		},
 		validate: { format: queryEnum(spec, '/v1/validate', 'format') },
+		parse: { format: queryEnum(spec, '/v1/parse', 'format') },
 		convert: {
 			sourceFormat: queryEnum(spec, '/v1/convert', 'sourceFormat'),
 			targetFormat: queryEnum(spec, '/v1/convert', 'targetFormat'),

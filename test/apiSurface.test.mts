@@ -57,6 +57,8 @@ const OFFERED: Record<string, () => string[]> = {
 	'generate.facturxProfile': () => valuesOf('facturxProfile'),
 	'generate.output': () => valuesOf('output'),
 	'validate.format': () => valuesOf('validateFormat'),
+	// Parse has no Format field: every value has its reason in NOT_OFFERED.
+	'parse.format': () => [],
 	'convert.sourceFormat': () => valuesOf('sourceFormat'),
 	'convert.targetFormat': () => valuesOf('targetFormat'),
 	'convert.targetProfile': () => valuesOf('targetProfile'),
@@ -201,7 +203,7 @@ describe('the shipped templates', () => {
 		expect(files.length).toBeGreaterThan(0);
 	});
 
-	it.for(files)('%s sets every dropdown to a value the node offers', (file) => {
+	it.for(files)('%s sets only fields the node has, and each dropdown to a value it offers', (file) => {
 		const { nodes } = JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as {
 			nodes: { name: string; type: string; parameters: Record<string, unknown> }[];
 		};
@@ -209,7 +211,17 @@ describe('the shipped templates', () => {
 		expect(beliqNodes.length).toBeGreaterThan(0);
 
 		const dropdowns = new Set(properties.filter((p) => p.type === 'options').map((p) => p.name));
+		const topLevelNames = new Set(topLevel.map((p) => p.name));
 		for (const node of beliqNodes) {
+			const operation = node.parameters.operation as string;
+			const collection = topLevel.find(
+				(p) => p.type === 'collection' && (p.displayOptions?.show?.operation as string[]).includes(operation),
+			)!;
+			const optionNames = (collection.options as INodeProperties[]).map((o) => o.name);
+			const { options: setOptions = {} } = node.parameters as { options?: Record<string, unknown> };
+			expect(Object.keys(node.parameters).filter((k) => !topLevelNames.has(k)), node.name).toEqual([]);
+			expect(Object.keys(setOptions).filter((k) => !optionNames.includes(k)), node.name).toEqual([]);
+
 			const { options = {}, ...fields } = node.parameters as { options?: Record<string, unknown> };
 			for (const [field, value] of Object.entries({ ...fields, ...options })) {
 				if (!dropdowns.has(field)) continue;
@@ -222,7 +234,7 @@ describe('the shipped templates', () => {
 // n8n's review of community nodes asks for optional fields in a collection, not
 // at the top level of the node.
 describe('the top-level fields', () => {
-	it('are each required, have no empty default, or are the Options collection', () => {
+	it('are each required, a choice every request carries, or the Options collection', () => {
 		// Fields with a choice that is always sent, or that pick what else is shown.
 		const choices = new Set(['operation', 'standard', 'output', 'facturxProfile', 'inputSource', 'targetFormat', 'targetProfile']);
 		const optional = topLevel.filter(
