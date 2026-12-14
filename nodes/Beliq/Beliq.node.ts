@@ -275,6 +275,7 @@ export class Beliq implements INodeType {
 				displayName: 'Standard',
 				name: 'standard',
 				type: 'options',
+				required: true,
 				options: [
 					{
 						// The format is spelled "e-SLOG". n8n's verification scanner
@@ -328,6 +329,7 @@ export class Beliq implements INodeType {
 				displayName: 'Output',
 				name: 'output',
 				type: 'options',
+				required: true,
 				// "PDF" without a qualifier: whether it is a hybrid PDF/A-3 or a
 				// visualization with no embedded XML depends on the chosen standard,
 				// which a static label cannot say. The description carries that.
@@ -347,6 +349,7 @@ export class Beliq implements INodeType {
 				displayName: 'Factur-X Profile',
 				name: 'facturxProfile',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'BASIC', value: 'basic' },
 					{ name: 'BASIC WL', value: 'basicwl' },
@@ -363,6 +366,7 @@ export class Beliq implements INodeType {
 				displayName: 'ZUGFeRD Profile',
 				name: 'facturxProfile',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'BASIC', value: 'basic' },
 					{ name: 'BASIC WL', value: 'basicwl' },
@@ -390,6 +394,7 @@ export class Beliq implements INodeType {
 				displayName: 'Input',
 				name: 'inputSource',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'Binary', value: 'binary' },
 					{ name: 'Text', value: 'text' },
@@ -446,6 +451,7 @@ export class Beliq implements INodeType {
 				displayName: 'Target Profile',
 				name: 'targetProfile',
 				type: 'options',
+				required: true,
 				options: [
 					{ name: 'BASIC', value: 'basic' },
 					{ name: 'BASIC WL', value: 'basicwl' },

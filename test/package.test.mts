@@ -35,17 +35,13 @@ function compareVersions(a: string, b: string): number {
 }
 
 describe('package metadata', () => {
-	// n8n loads a node's codex from the JSON file beside the compiled node. For a
-	// community node the codex `node` field is the package name, per
-	// https://docs.n8n.io/connect/create-nodes/build-your-node/reference/codex-files
-	// and the codex that `npm create @n8n/node` scaffolds. `n8n-nodes-base.` is
-	// the namespace of n8n's own built-in nodes.
-	it('names this package in the codex of every node n8n loads', () => {
-		expect(pkg.n8n.nodes.length).toBeGreaterThan(0);
-		for (const compiled of pkg.n8n.nodes) {
-			const codex = readJson(`${compiled.replace(/^dist\//, '')}on`);
-			expect(codex.node, compiled).toBe(pkg.name);
-		}
+	// n8n loads a node's codex from the JSON file beside the compiled node. Its
+	// `node` field is `<package name>.<node name>`, which n8n's verification
+	// scanner (@n8n/scan-community-package, rule codex-node-name) enforces.
+	it('names this package and the node in the codex of every node n8n loads', () => {
+		expect(pkg.n8n.nodes).toEqual(['dist/nodes/Beliq/Beliq.node.js']);
+		const codex = readJson('nodes/Beliq/Beliq.node.json');
+		expect(codex.node).toBe(`${pkg.name}.${new Beliq().description.name}`);
 	});
 
 	// dist is gitignored and CI never publishes, so nothing else notices when a
