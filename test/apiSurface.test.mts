@@ -234,11 +234,9 @@ describe('the shipped templates', () => {
 // n8n's review of community nodes asks for optional fields in a collection, not
 // at the top level of the node.
 describe('the top-level fields', () => {
-	it('are each required, a choice every request carries, or the Options collection', () => {
-		// Fields with a choice that is always sent, or that pick what else is shown.
-		const choices = new Set(['operation', 'standard', 'output', 'facturxProfile', 'inputSource', 'targetFormat', 'targetProfile']);
+	it('are each required, the operation, or the Options collection', () => {
 		const optional = topLevel.filter(
-			(p) => !p.required && !choices.has(p.name) && p.type !== 'collection',
+			(p) => !p.required && p.name !== 'operation' && p.type !== 'collection',
 		);
 		expect(optional.map((p) => p.name)).toEqual([]);
 	});

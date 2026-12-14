@@ -5,6 +5,16 @@ breaking change; the rest of its changes are in the git history between the
 version tags (https://github.com/beliq-eu/n8n-nodes-beliq/tags). 0.1.0 is on
 npm without a tag. Dates are the npm publish date, in UTC.
 
+## 0.5.1 - 2026-12-14
+
+- Standard, Output, Factur-X Profile, ZUGFeRD Profile, Input and Target
+  Profile are marked as required. Each always had a value, so a workflow
+  runs as before. n8n's review of community nodes asks for every top-level
+  field to be required or to sit under Options.
+- The node's codex names it `n8n-nodes-beliq.beliq`, the package name and the
+  node name, as n8n's verification scanner (`@n8n/scan-community-package`)
+  requires. It was `n8n-nodes-beliq`.
+
 ## 0.5.0 - 2026-12-14
 
 - Breaking: the optional fields moved into an **Options** collection on each
