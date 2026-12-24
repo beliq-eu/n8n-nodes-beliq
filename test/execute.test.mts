@@ -317,8 +317,8 @@ describe('execute, generate reads the JSON envelope', () => {
 	// document of the requested kind: the verdict and the document's identity, no
 	// `output`, `contentType` or `sha256`.
 	it('passes an answer with no document on as the item JSON, with no binary', async () => {
-		const { invoiceId, format, standard, profile, validationResult } = RECORDED.body.data;
-		const data = { invoiceId, format, standard, profile, validationResult };
+		const { format, standard, profile, validationResult } = RECORDED.body.data;
+		const data = { format, standard, profile, validationResult };
 
 		const item = await generate({ success: true, data });
 

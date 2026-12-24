@@ -131,6 +131,8 @@ run('beliq live API', () => {
 		expect(res.headers.get('content-type')).toContain('application/json');
 		expect(res.headers.get('x-schematron-version')).toBeTruthy();
 		const generated = readGenerateEnvelope(res.bytes);
+		// The item JSON is these fields as sent, and CHANGELOG.md tells workflows that invoiceId is gone.
+		expect(generated.fields).not.toHaveProperty('invoiceId');
 		expect(generated.document?.contentType).toContain('application/xml');
 		xrechnungXml = generated.document!.bytes;
 		expect(xrechnungXml.toString('utf8').trimStart().startsWith('<')).toBe(true);

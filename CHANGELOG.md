@@ -5,6 +5,15 @@ breaking change; the rest of its changes are in the git history between the
 version tags (https://github.com/beliq-eu/n8n-nodes-beliq/tags). 0.1.0 is on
 npm without a tag. Dates are the npm publish date, in UTC.
 
+## 0.5.2 - unreleased
+
+- Generate Invoice's item JSON has no `invoiceId`. beliq's API stopped sending
+  the field on 2026-12-23, so workflows on every version of this node lost it
+  that day. It was an empty string on every answer and named nothing. If a
+  workflow maps `invoiceId`, remove that mapping; the invoice number you send
+  stays in the document as BT-1. The node passes the API's answer on as it
+  arrives, so its code does not change.
+
 ## 0.5.1 - 2026-12-14
 
 - Standard, Output, Factur-X Profile, ZUGFeRD Profile, Input and Target
