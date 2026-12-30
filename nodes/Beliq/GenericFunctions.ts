@@ -1,5 +1,6 @@
 import {
 	NodeApiError,
+	NodeOperationError,
 	sleep,
 	type IDataObject,
 	type IExecuteFunctions,
@@ -380,8 +381,12 @@ export async function beliqApiRequest(
 			)) as BeliqResponse;
 		} catch (error) {
 			const delayMs = rateLimitRetryDelayMs(error, retries, Date.now() - started);
-			// n8n's helper throws a NodeApiError, and wrapping one hands it back unchanged.
-			if (delayMs === undefined) throw new NodeApiError(this.getNode(), error as JsonObject);
+			if (delayMs === undefined) {
+				// Wrapping a NodeApiError, as n8n's helper throws it, hands it back unchanged.
+				throw error instanceof NodeOperationError
+					? error
+					: new NodeApiError(this.getNode(), error as JsonObject);
+			}
 			// An n8n release without the cancel signal has a sleep that ignores it.
 			await sleep(delayMs, this.getExecutionCancelSignal?.());
 		}

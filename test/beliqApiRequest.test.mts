@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	NodeApiError,
+	NodeOperationError,
 	type IExecuteFunctions,
 	type IHttpRequestOptions,
 	type INode,
@@ -201,6 +202,14 @@ describe('beliqApiRequest, a refused request', () => {
 		const { calledAt, ctx } = answering([error, OK]);
 
 		expect(await send(ctx)).toBe(error);
+		expect(calledAt).toHaveLength(1);
+	});
+
+	it('passes a node error from the helper on as it is', async () => {
+		const missing = new NodeOperationError(NODE, 'Node does not have any credentials set');
+		const { calledAt, ctx } = answering([missing as unknown as NodeApiError, OK]);
+
+		expect(await send(ctx)).toBe(missing);
 		expect(calledAt).toHaveLength(1);
 	});
 
