@@ -5,6 +5,7 @@ import { Beliq } from '../nodes/Beliq/Beliq.node';
 import {
 	FACTURX_PROFILES_BY_STANDARD,
 	NOT_OFFERED,
+	QUOTA_EXHAUSTED_CODES,
 	resolveGenerateTarget,
 } from '../nodes/Beliq/GenericFunctions';
 
@@ -18,6 +19,7 @@ import {
 interface ApiSurface {
 	enums: Record<string, Record<string, string[]>>;
 	badges: Record<string, string>;
+	errorCodes: Record<string, Record<string, string[]>>;
 }
 
 const surface = JSON.parse(
@@ -260,4 +262,16 @@ describe('each Options collection', () => {
 			expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
 		},
 	);
+});
+
+// A 429 with one of these codes is not retried. A code the API renamed would
+// otherwise be retried against a Retry-After of weeks.
+describe('the 429 codes the retry passes on at once', () => {
+	it.each(Object.entries(surface.errorCodes))('are error codes of the 429 on %s', (_operation, codes) => {
+		for (const code of QUOTA_EXHAUSTED_CODES) expect(codes['429']).toContain(code);
+	});
+
+	it('cover the four operations', () => {
+		expect(Object.keys(surface.errorCodes).sort()).toEqual(['convert', 'generate', 'parse', 'validate']);
+	});
 });

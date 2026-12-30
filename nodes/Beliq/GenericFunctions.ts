@@ -37,11 +37,13 @@ const RETRY_AFTER_JITTER_MS = 250;
 const BACKOFF_BASE_MS = 500;
 
 /**
- * 429s that no wait clears: a spent monthly allowance and the extra-document
- * ceiling above it return when the billing period turns, and their
- * `Retry-After` counts the seconds to that turn, which can be weeks.
+ * 429s that a short wait does not clear: a spent monthly allowance and the
+ * extra-document ceiling above it. Their `Retry-After` counts the seconds until
+ * the usage window rolls over, which can be weeks; sooner, only a plan upgrade
+ * or a raised cap lifts them. test/apiSurface.test.mts pins both to the API's
+ * error codes.
  */
-const QUOTA_EXHAUSTED_CODES: ReadonlySet<string> = new Set(['QUOTA_EXCEEDED', 'DOCUMENT_CEILING_REACHED']);
+export const QUOTA_EXHAUSTED_CODES: ReadonlySet<string> = new Set(['QUOTA_EXCEEDED', 'DOCUMENT_CEILING_REACHED']);
 
 export type BeliqOperation = 'generate' | 'validate' | 'parse' | 'convert';
 
@@ -336,7 +338,7 @@ interface BeliqResponse {
  * Perform an authenticated beliq API call. Returns the full response so the
  * node can read JSON bodies, binary document bytes, and the conversion metadata
  * response headers. A rate-limited request is sent again after the wait
- * `rateLimitRetryDelayMs` gives; every other failure is thrown as it arrives.
+ * `rateLimitRetryDelayMs` gives; every other failure is thrown at once.
  */
 export async function beliqApiRequest(
 	this: IExecuteFunctions,
