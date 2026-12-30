@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
 	NodeApiError,
@@ -39,6 +39,16 @@ function context(
 	} as unknown as IExecuteFunctions;
 }
 
+/**
+ * n8n's request helper throws its own NodeApiError around the axios error,
+ * whose response carries the status, the headers and the API's envelope.
+ */
+class AxiosError extends Error {
+	constructor(readonly response: { status: number; data: unknown; headers?: Record<string, string> }) {
+		super(`Request failed with status code ${response.status}`);
+	}
+}
+
 const EMPTY_DOCUMENT = { operation: 'validate', inputSource: 'text', inputText: '' };
 
 describe('execute, empty input document', () => {
@@ -64,58 +74,105 @@ describe('execute, empty input document', () => {
 	});
 });
 
-// The API names the cause of a refusal in its error envelope, and n8n shows a
-// failed run by its message and item. Losing either leaves the user with
-// "Request failed with status code 429" on an unnamed item.
-describe('execute, the API refuses the second item', () => {
-	const REFUSAL = {
-		response: {
-			body: JSON.stringify({
-				success: false,
-				error: { code: 'RATE_LIMITED', message: 'Rate limit exceeded' },
-			}),
-		},
+// beliq answers a request past the account's rate limit with 429 and the
+// seconds to wait in Retry-After. The node sends the item's request again after
+// that wait, so the item gets its answer instead of the refusal.
+describe('execute, the API rate-limits the second item', () => {
+	const DOCUMENT = { operation: 'validate', inputSource: 'text', inputText: '<Invoice/>' };
+	const ANSWER = { success: true, data: { valid: true } };
+	const MESSAGES: Record<string, string> = {
+		RATE_LIMITED: 'Rate limit exceeded',
+		QUOTA_EXCEEDED: 'Monthly quota exceeded',
 	};
 
-	/** Answers the first call like POST /v1/validate does, and refuses every later one. */
-	function helpers() {
-		let calls = 0;
+	function refusal(code: string, retryAfter: string) {
+		return new NodeApiError(
+			NODE,
+			new AxiosError({
+				status: 429,
+				headers: { 'retry-after': retryAfter },
+				data: { success: false, error: { code, message: MESSAGES[code] } },
+			}) as unknown as JsonObject,
+		);
+	}
+
+	/**
+	 * Answers each call with the next entry, the last one repeating: an error is
+	 * thrown, anything else is returned as POST /v1/validate's answer. Records
+	 * the clock at each call.
+	 */
+	function helpers(answers: Array<NodeApiError | object>) {
+		const calledAt: number[] = [];
 		return {
+			calledAt,
 			httpRequestWithAuthentication: async () => {
-				if (calls++ > 0) throw REFUSAL;
-				return {
-					statusCode: 200,
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({ success: true, data: { valid: true } }),
-				};
+				const answer = answers[Math.min(calledAt.length, answers.length - 1)];
+				calledAt.push(Date.now());
+				if (answer instanceof Error) throw answer;
+				return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: answer };
 			},
 		};
 	}
 
-	const DOCUMENT = { operation: 'validate', inputSource: 'text', inputText: '<Invoice/>' };
-
-	it('fails with the API message and code, and names the item', async () => {
-		const run = new Beliq().execute.call(context(2, DOCUMENT, false, helpers()));
-		const error = await run.then(
-			() => undefined,
+	async function execute(items: number, h: ReturnType<typeof helpers>, continueOnFail = false) {
+		const run = new Beliq().execute.call(context(items, DOCUMENT, continueOnFail, h)).then(
+			([output]) => output,
 			(e: unknown) => e,
 		);
+		await vi.runAllTimersAsync();
+		return run;
+	}
+
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it('waits the Retry-After, sends the request again and returns its answer', async () => {
+		const h = helpers([ANSWER, refusal('RATE_LIMITED', '2'), ANSWER]);
+
+		const output = await execute(2, h);
+
+		expect(output).toEqual([
+			{ json: { valid: true }, pairedItem: { item: 0 } },
+			{ json: { valid: true }, pairedItem: { item: 1 } },
+		]);
+		expect(h.calledAt).toHaveLength(3);
+		expect(h.calledAt[2] - h.calledAt[1]).toBeGreaterThanOrEqual(2000);
+		expect(h.calledAt[2] - h.calledAt[1]).toBeLessThan(2500);
+	});
+
+	// The API names the cause of a refusal in its error envelope, and n8n shows a
+	// failed run by its message and item. Losing either leaves the user with
+	// "Request failed with status code 429" on an unnamed item.
+	it('fails with the API message and code, and names the item, once three retries are refused', async () => {
+		const h = helpers([ANSWER, refusal('RATE_LIMITED', '1')]);
+
+		const error = await execute(2, h);
 
 		expect(error).toBeInstanceOf(NodeApiError);
 		expect((error as NodeApiError).message).toBe('Rate limit exceeded (RATE_LIMITED)');
 		expect((error as NodeApiError).context.itemIndex).toBe(1);
+		expect(h.calledAt).toHaveLength(5);
 	});
 
 	it('keeps the first result and returns the message when the node continues on fail', async () => {
-		const [output] = await new Beliq().execute.call(context(2, DOCUMENT, true, helpers()));
+		const output = await execute(2, helpers([ANSWER, refusal('RATE_LIMITED', '1')]), true);
 
 		expect(output).toEqual([
 			{ json: { valid: true }, pairedItem: { item: 0 } },
-			{
-				json: { error: 'Rate limit exceeded (RATE_LIMITED)' },
-				pairedItem: { item: 1 },
-			},
+			{ json: { error: 'Rate limit exceeded (RATE_LIMITED)' }, pairedItem: { item: 1 } },
 		]);
+	});
+
+	// A spent allowance returns when the billing period turns, and its
+	// Retry-After counts the seconds to that turn.
+	it('does not wait out a spent quota', async () => {
+		const h = helpers([ANSWER, refusal('QUOTA_EXCEEDED', '120')]);
+
+		const error = await execute(2, h);
+
+		expect((error as NodeApiError).message).toBe('Monthly quota exceeded (QUOTA_EXCEEDED)');
+		expect((error as NodeApiError).context.itemIndex).toBe(1);
+		expect(h.calledAt).toHaveLength(2);
 	});
 });
 
@@ -163,12 +220,6 @@ describe('execute, the JSON answer of validate and parse', () => {
 // check your parameters"), and re-wrapping it hands the same object back, so the
 // API's message and the item index have to be set on that error.
 describe('execute, the API refuses and n8n has wrapped the error', () => {
-	class AxiosError extends Error {
-		constructor(readonly response: { status: number; data: unknown }) {
-			super(`Request failed with status code ${response.status}`);
-		}
-	}
-
 	const ENVELOPE = {
 		success: false,
 		error: { code: 'INVALID_INVOICE', message: 'Generated invoice failed validation' },

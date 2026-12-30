@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import type { IExecuteFunctions, IHttpRequestOptions } from 'n8n-workflow';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+	NodeApiError,
+	type IExecuteFunctions,
+	type IHttpRequestOptions,
+	type INode,
+	type JsonObject,
+} from 'n8n-workflow';
 import {
 	REQUEST_TIMEOUT_MS,
+	RETRY_BUDGET_MS,
 	beliqApiRequest,
 	buildRequest,
 	type BeliqParams,
@@ -98,4 +105,131 @@ describe('beliqApiRequest Accept header', () => {
 			expect(calls[0].headers).not.toHaveProperty('Accept');
 		},
 	);
+});
+
+// The retry is for a rate limit only. Each case answers through n8n's request
+// helper as it throws inside n8n: its NodeApiError around the axios error.
+describe('beliqApiRequest, a refused request', () => {
+	const NODE: INode = {
+		id: 'test-node',
+		name: 'beliq',
+		type: 'n8n-nodes-beliq.beliq',
+		typeVersion: 1,
+		position: [0, 0],
+		parameters: {},
+	};
+
+	class AxiosError extends Error {
+		constructor(readonly response: { status: number; data: unknown; headers: Record<string, string> }) {
+			super(`Request failed with status code ${response.status}`);
+		}
+	}
+
+	function refusal(status: number, code: string, headers: Record<string, string> = {}) {
+		return new NodeApiError(
+			NODE,
+			new AxiosError({
+				status,
+				headers,
+				data: { success: false, error: { code, message: code } },
+			}) as unknown as JsonObject,
+		);
+	}
+
+	const OK = { body: { data: {} }, headers: {}, statusCode: 200 };
+
+	/** Answers each call with the next entry, the last one repeating, and records the clock at each call. */
+	function answering(answers: Array<NodeApiError | typeof OK>, cancel?: AbortSignal) {
+		const calledAt: number[] = [];
+		const ctx = {
+			getNode: () => NODE,
+			getExecutionCancelSignal: () => cancel,
+			helpers: {
+				httpRequestWithAuthentication: async () => {
+					const answer = answers[Math.min(calledAt.length, answers.length - 1)];
+					calledAt.push(Date.now());
+					if (answer instanceof Error) throw answer;
+					return answer;
+				},
+			},
+		} as unknown as IExecuteFunctions;
+		return { calledAt, ctx };
+	}
+
+	const VALIDATE = buildRequest({ operation: 'validate', rawBody: Buffer.from('<Invoice/>') });
+
+	async function send(ctx: IExecuteFunctions) {
+		const result = beliqApiRequest.call(ctx, VALIDATE).then(
+			(response) => response,
+			(e: unknown) => e,
+		);
+		await vi.runAllTimersAsync();
+		return result;
+	}
+
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => vi.useRealTimers());
+
+	it('backs off from half a second when the 429 names no Retry-After', async () => {
+		const { calledAt, ctx } = answering([refusal(429, 'RATE_LIMITED'), OK]);
+
+		expect(await send(ctx)).toEqual(OK);
+		expect(calledAt[1] - calledAt[0]).toBeGreaterThanOrEqual(500);
+		expect(calledAt[1] - calledAt[0]).toBeLessThan(1000);
+	});
+
+	it('reads a Retry-After given as an HTTP date as no delay in seconds', async () => {
+		const date = new Date(Date.now() + 60_000).toUTCString();
+		const { calledAt, ctx } = answering([refusal(429, 'RATE_LIMITED', { 'retry-after': date }), OK]);
+
+		expect(await send(ctx)).toEqual(OK);
+		expect(calledAt[1] - calledAt[0]).toBeLessThan(1000);
+	});
+
+	it('finds Retry-After whatever the case of its name', async () => {
+		const { calledAt, ctx } = answering([refusal(429, 'RATE_LIMITED', { 'Retry-After': '3' }), OK]);
+
+		expect(await send(ctx)).toEqual(OK);
+		expect(calledAt[1] - calledAt[0]).toBeGreaterThanOrEqual(3000);
+	});
+
+	it.each([
+		['a 429 for the document ceiling', refusal(429, 'DOCUMENT_CEILING_REACHED', { 'retry-after': '5' })],
+		['a 503', refusal(503, 'DATABASE_UNAVAILABLE', { 'retry-after': '5' })],
+		['a 422', refusal(422, 'INVALID_INVOICE')],
+	])('passes %s on at once', async (_label, error) => {
+		const { calledAt, ctx } = answering([error, OK]);
+
+		expect(await send(ctx)).toBe(error);
+		expect(calledAt).toHaveLength(1);
+	});
+
+	it('starts no retry whose wait ends past the budget from the first attempt', async () => {
+		const throttled = refusal(429, 'ACCOUNT_THROTTLED', { 'retry-after': '600' });
+		const { calledAt, ctx } = answering([throttled, throttled, OK]);
+
+		expect(await send(ctx)).toBe(throttled);
+		expect(calledAt).toHaveLength(2);
+		expect(calledAt[1] - calledAt[0]).toBeGreaterThanOrEqual(600_000);
+		expect(2 * 600_000).toBeGreaterThan(RETRY_BUDGET_MS);
+	});
+
+	it('stops waiting when the execution is cancelled', async () => {
+		const cancel = new AbortController();
+		const { calledAt, ctx } = answering(
+			[refusal(429, 'RATE_LIMITED', { 'retry-after': '30' }), OK],
+			cancel.signal,
+		);
+
+		const result = beliqApiRequest.call(ctx, VALIDATE).then(
+			(response) => response,
+			(e: unknown) => e,
+		);
+		await vi.advanceTimersByTimeAsync(1000);
+		cancel.abort(new Error('The execution was canceled'));
+		await vi.runAllTimersAsync();
+
+		expect(await result).toEqual(new Error('The execution was canceled'));
+		expect(calledAt).toHaveLength(1);
+	});
 });
