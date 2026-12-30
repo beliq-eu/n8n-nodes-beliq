@@ -1,6 +1,7 @@
 // Rewrites test/fixtures/api-surface.json from the two public views of the
-// beliq API: the enums the four operations accept (openapi.json) and the badge
-// each format carries (GET /v1/rulesets, which takes no API key). The node's
+// beliq API: the enums the four operations accept and the error codes of their
+// 429 answers (openapi.json), and the badge each format carries
+// (GET /v1/rulesets, which takes no API key). The node's
 // dropdowns are compared with that file in test/apiSurface.test.mts, so the
 // lists are checked against what the API published and not against memory.
 import { writeFileSync } from 'node:fs';
@@ -37,6 +38,14 @@ function bodyEnum(spec, path, name) {
 	return enumOf(schema.properties[name], `${path} body.${name}`);
 }
 
+/** The `error.code` values the `status` answer of `path` can carry. */
+function errorCodes(spec, path, status) {
+	const schema = spec.paths[path].post.responses[status]?.content?.['application/json']?.schema;
+	return enumOf(schema?.properties?.error?.properties?.code, `${path} ${status} error.code`);
+}
+
+const OPERATIONS = ['generate', 'validate', 'parse', 'convert'];
+
 const [spec, rulesets] = await Promise.all([getJson(OPENAPI_URL), getJson(RULESETS_URL)]);
 
 const surface = {
@@ -62,6 +71,9 @@ const surface = {
 		},
 	},
 	badges: Object.fromEntries(rulesets.data.rulesets.map((r) => [r.format, r.verificationBadge])),
+	errorCodes: Object.fromEntries(
+		OPERATIONS.map((op) => [op, { 429: errorCodes(spec, `/v1/${op}`, '429') }]),
+	),
 };
 
 writeFileSync(out, `${JSON.stringify(surface, null, '\t')}\n`);

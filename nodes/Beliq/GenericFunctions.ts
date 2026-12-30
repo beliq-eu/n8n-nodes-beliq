@@ -1,8 +1,12 @@
-import type {
-	IDataObject,
-	IExecuteFunctions,
-	IHttpRequestMethods,
-	IHttpRequestOptions,
+import {
+	NodeApiError,
+	NodeOperationError,
+	sleep,
+	type IDataObject,
+	type IExecuteFunctions,
+	type IHttpRequestMethods,
+	type IHttpRequestOptions,
+	type JsonObject,
 } from 'n8n-workflow';
 
 export const DEFAULT_BASE_URL = 'https://api.beliq.eu';
@@ -16,6 +20,30 @@ export const DEFAULT_BASE_URL = 'https://api.beliq.eu';
  * black-holed host.
  */
 export const REQUEST_TIMEOUT_MS = 90_000;
+
+/**
+ * Retries of a rate-limited request, as the beliq SDKs make them for a 429.
+ * Each attempt counts toward the account's rate limit, so they are few.
+ */
+export const RATE_LIMIT_MAX_RETRIES = 3;
+
+/** No retry starts later than this after the request's first attempt: the beliq SDKs' retry budget. */
+export const RETRY_BUDGET_MS = 900_000;
+
+/** Added to the server's `Retry-After`, so that clients refused together do not return together. */
+const RETRY_AFTER_JITTER_MS = 250;
+
+/** The first wait when a 429 names no delay in seconds. It doubles per retry, with up to as much again as jitter. */
+const BACKOFF_BASE_MS = 500;
+
+/**
+ * 429s that a short wait does not clear: a spent monthly allowance and the
+ * extra-document ceiling above it. Their `Retry-After` counts the seconds until
+ * the usage window rolls over, which can be weeks; sooner, only a plan upgrade
+ * or a raised cap lifts them. test/apiSurface.test.mts pins both to the API's
+ * error codes.
+ */
+export const QUOTA_EXHAUSTED_CODES: ReadonlySet<string> = new Set(['QUOTA_EXCEEDED', 'DOCUMENT_CEILING_REACHED']);
 
 export type BeliqOperation = 'generate' | 'validate' | 'parse' | 'convert';
 
@@ -300,15 +328,22 @@ export function sniffContentType(body: Buffer): string {
 		: 'application/xml';
 }
 
+interface BeliqResponse {
+	body: unknown;
+	headers: IDataObject;
+	statusCode: number;
+}
+
 /**
  * Perform an authenticated beliq API call. Returns the full response so the
  * node can read JSON bodies, binary document bytes, and the conversion metadata
- * response headers.
+ * response headers. A rate-limited request is sent again after the wait
+ * `rateLimitRetryDelayMs` gives; every other failure is thrown at once.
  */
 export async function beliqApiRequest(
 	this: IExecuteFunctions,
 	request: BeliqRequest,
-): Promise<{ body: unknown; headers: IDataObject; statusCode: number }> {
+): Promise<BeliqResponse> {
 	const baseUrl = DEFAULT_BASE_URL;
 
 	const options: IHttpRequestOptions = {
@@ -338,11 +373,65 @@ export async function beliqApiRequest(
 		options.json = false;
 	}
 
-	return this.helpers.httpRequestWithAuthentication.call(this, 'beliqApi', options) as Promise<{
-		body: unknown;
-		headers: IDataObject;
-		statusCode: number;
-	}>;
+	const started = Date.now();
+	for (let retries = 0; ; retries++) {
+		try {
+			return (await this.helpers.httpRequestWithAuthentication.call(
+				this,
+				'beliqApi',
+				options,
+			)) as BeliqResponse;
+		} catch (error) {
+			const delayMs = rateLimitRetryDelayMs(error, retries, Date.now() - started);
+			if (delayMs === undefined) {
+				// Wrapping a NodeApiError, as n8n's helper throws it, hands it back unchanged.
+				throw error instanceof NodeOperationError
+					? error
+					: new NodeApiError(this.getNode(), error as JsonObject);
+			}
+			// An n8n release without the cancel signal has a sleep that ignores it.
+			await sleep(delayMs, this.getExecutionCancelSignal?.());
+		}
+	}
+}
+
+/**
+ * The wait before a refused request is sent again, or undefined when it is
+ * not. Only a 429 is retried, and not one for a spent quota: after the seconds
+ * its `Retry-After` names, otherwise after a backoff, while retries are left
+ * and the wait ends inside the retry budget.
+ */
+function rateLimitRetryDelayMs(error: unknown, retries: number, elapsedMs: number): number | undefined {
+	const response = errorResponse(error);
+	if (response?.status !== 429 || retries >= RATE_LIMIT_MAX_RETRIES) return undefined;
+	const code = extractApiErrorCode(error);
+	if (code !== undefined && QUOTA_EXHAUSTED_CODES.has(code)) return undefined;
+	const seconds = retryAfterSeconds(response.headers);
+	const delayMs =
+		seconds === undefined
+			? BACKOFF_BASE_MS * 2 ** retries * (1 + Math.random())
+			: seconds * 1000 + Math.random() * RETRY_AFTER_JITTER_MS;
+	return elapsedMs + delayMs > RETRY_BUDGET_MS ? undefined : delayMs;
+}
+
+interface ErrorResponse {
+	status?: unknown;
+	headers?: unknown;
+}
+
+/** The HTTP answer on a thrown request error: on the axios error n8n's helper wraps, or on the error itself. */
+function errorResponse(error: unknown): ErrorResponse | undefined {
+	const err = error as { cause?: { response?: ErrorResponse }; response?: ErrorResponse } | undefined;
+	return err?.cause?.response ?? err?.response;
+}
+
+/** RFC 9110, section 10.2.3: `delay-seconds = 1*DIGIT`. An HTTP date gives no delay here. */
+const DELAY_SECONDS = /^\d+$/;
+
+function retryAfterSeconds(headers: unknown): number | undefined {
+	if (!isPlainObject(headers)) return undefined;
+	const value = Object.entries(headers).find(([name]) => name.toLowerCase() === 'retry-after')?.[1];
+	return typeof value === 'string' && DELAY_SECONDS.test(value) ? Number(value) : undefined;
 }
 
 /** Coerce a response body (string | Buffer | ArrayBuffer) to a UTF-8 string. */
@@ -402,6 +491,23 @@ export function bodyToBuffer(body: unknown): Buffer {
  * body arrives as bytes.
  */
 export function extractApiErrorMessage(error: unknown): string | undefined {
+	for (const body of errorBodies(error)) {
+		const message = envelopeMessage(body);
+		if (message) return message;
+	}
+	return undefined;
+}
+
+/** The `error.code` of beliq's envelope on a thrown HTTP error, read where the message is. */
+function extractApiErrorCode(error: unknown): string | undefined {
+	for (const body of errorBodies(error)) {
+		const code = envelopeCode(body);
+		if (code) return code;
+	}
+	return undefined;
+}
+
+function errorBodies(error: unknown): unknown[] {
 	const err = error as
 		| {
 				response?: { body?: unknown; data?: unknown };
@@ -411,17 +517,20 @@ export function extractApiErrorMessage(error: unknown): string | undefined {
 		| undefined;
 	// Inside n8n the request helper throws a NodeApiError: the parsed envelope is in
 	// `context.data`, and the raw answer, bytes included, in `cause.response.data`.
-	const bodies = [
-		err?.response?.body,
-		err?.response?.data,
-		err?.cause?.response?.data,
-		err?.context?.data,
-	];
-	for (const body of bodies) {
-		const message = envelopeMessage(body);
-		if (message) return message;
+	return [err?.response?.body, err?.response?.data, err?.cause?.response?.data, err?.context?.data];
+}
+
+function envelopeCode(body: unknown): string | undefined {
+	let payload: unknown = body;
+	if (typeof body === 'string' || Buffer.isBuffer(body) || body instanceof ArrayBuffer) {
+		try {
+			payload = JSON.parse(bodyToString(body));
+		} catch {
+			return undefined;
+		}
 	}
-	return undefined;
+	const envelope = isPlainObject(payload) ? payload.error : undefined;
+	return isPlainObject(envelope) && typeof envelope.code === 'string' ? envelope.code : undefined;
 }
 
 function envelopeMessage(body: unknown): string | undefined {
